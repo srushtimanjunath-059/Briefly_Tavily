@@ -17,10 +17,13 @@ if (!fs.existsSync(BRIEFINGS_DIR)) {
  * Generates a briefing and saves it for later retrieval.
  * Returns { success:true, data:{ id, ...briefing } }
  */
-router.post('/', async (req, res) => {
+router.post('/briefing', async (req, res) => {
   try {
     const { subject, meetingDate, meetingTime } = req.body;
-    const windowInfo = computeResearchWindow(meetingDate);
+    if (!subject || typeof subject !== 'string' || !subject.trim()) {
+      return res.status(400).json({ success: false, error: 'Meeting subject is required.' });
+    }
+    const windowInfo = computeResearchWindow(meetingDate, meetingTime);
     const rawArticles = await require('../services/tavily').searchRecentDevelopments(subject, windowInfo);
     const briefing = await generateVerifiedBriefing(subject, windowInfo, rawArticles);
 
@@ -40,7 +43,7 @@ router.post('/', async (req, res) => {
  * GET /api/briefings/history
  * Returns an array of saved briefings (id, subject, meetingDate, createdAt)
  */
-router.get('/history', (req, res) => {
+router.get('/briefings/history', (req, res) => {
   try {
     const files = fs.readdirSync(BRIEFINGS_DIR).filter(f => f.endsWith('.json'));
     const list = files.map(f => {
@@ -58,7 +61,7 @@ router.get('/history', (req, res) => {
  * GET /api/briefings/download/:id
  * Streams the selected briefing as a PDF.
  */
-router.get('/download/:id', (req, res) => {
+router.get('/briefings/download/:id', (req, res) => {
   try {
     const { id } = req.params;
     const filePath = path.join(BRIEFINGS_DIR, `${id}.json`);
@@ -68,8 +71,9 @@ router.get('/download/:id', (req, res) => {
     const content = JSON.parse(fs.readFileSync(filePath, 'utf8'));
     const PDFDocument = require('pdfkit');
     const doc = new PDFDocument({ margin: 40, size: 'A4' });
+    const safeSubject = String(content.subject || 'briefing').replace(/[^a-zA-Z0-9_-]/g, '_');
     res.setHeader('Content-Type', 'application/pdf');
-    res.setHeader('Content-Disposition', `attachment; filename="${content.subject}_briefing_${id}.pdf"`);
+    res.setHeader('Content-Disposition', `attachment; filename="${safeSubject}_briefing_${id}.pdf"`);
     doc.pipe(res);
 
     const heading = (txt, size = 20) => { doc.moveDown().fontSize(size).fillColor('#183B56').text(txt, { underline: true }); };
@@ -82,20 +86,20 @@ router.get('/download/:id', (req, res) => {
     normal(`Generated on: ${new Date(content.createdAt).toLocaleString()}`);
 
     heading('Executive Summary');
-    content.briefing.executiveSummary.forEach(t => normal(t));
+    (content.briefing.executiveSummary || []).forEach(t => normal(t));
 
     heading('Key Developments');
-    content.briefing.developments.forEach(dev => {
+    (content.briefing.developments || []).forEach(dev => {
       sub(`${dev.title} (${dev.date})`);
       normal(`${dev.category} – ${dev.relevance}`);
       normal(dev.summary);
     });
 
     heading('Suggested Discussion Points');
-    content.briefing.discussionPoints.forEach(p => normal(p));
+    (content.briefing.discussionPoints || []).forEach(p => normal(p));
 
     heading('Sources');
-    content.briefing.sources.forEach(src => {
+    (content.briefing.sources || []).forEach(src => {
       normal(`${src.title} – ${src.site} – ${src.publishedDate}`);
     });
 

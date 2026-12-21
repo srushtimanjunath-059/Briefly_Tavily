@@ -642,6 +642,14 @@
           body: JSON.stringify({ subject, meetingDate, meetingTime })
         });
         
+        const contentType = response.headers.get('content-type') || '';
+        if (!contentType.includes('application/json')) {
+          clearTimeout(stepTimer1);
+          clearTimeout(stepTimer2);
+          message('Server Error', `Received unexpected response (HTTP ${response.status}) from the briefing service.`);
+          return;
+        }
+        
         const result = await response.json();
         
         clearTimeout(stepTimer1);
